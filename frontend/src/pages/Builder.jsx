@@ -1,330 +1,252 @@
-import { useState, useRef, useEffect } from "react";
-import ChatBox from "../components/ChatBox";
-import FileExplorer from "../components/FileExplorer";
-import CodeEditor from "../components/CodeEditor";
-import Preview from "../components/Preview";
-import AgentStatus from "../components/AgentStatus";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  createProject,
-  runAgent,
-  getAgentStatus,
-  getProjectFiles,
-  getFileContent,
-  getPreview,
-  saveFile,
+  ArrowLeft, Check, Code, Download, ExternalLink, Eye, Loader2,
+  Monitor, RefreshCw, Rocket, Smartphone, Sparkles,
+} from "lucide-react";
+import ChatPanel, { stepsFromEvents } from "../components/ChatPanel";
+import CodePanel from "../components/CodePanel";
+import PreviewPanel from "../components/PreviewPanel";
+import {
+  getProject, getAgentStatus, runAgent, getFileContent, saveFile,
+  publishProject, buildProject, getPreviewPageUrl, getExportUrl,
 } from "../services/api";
+import { goHome } from "../App";
 
-const STATUS_MESSAGES = {
-  waiting:       "Waiting...",
-  running:       "In progress...",
-  completed:     "Done",
-  needs_changes: "Revising...",
-  error:         "Error occurred",
-  failed:        "Failed",
-};
-
-const INITIAL_AGENTS = [
-  { name: "Planner",  status: "waiting", message: "Ready" },
-  { name: "Coder",    status: "waiting", message: "Ready" },
-  { name: "Reviewer", status: "waiting", message: "Ready" },
-  { name: "Tester",   status: "waiting", message: "Ready" },
-];
-
-function Builder() {
-  const [loading, setLoading]           = useState(false);
-  const [projectId, setProjectId]       = useState(null);
-  const [files, setFiles]               = useState([]);
+export default function Builder({ projectId }) {
+  const [project, setProject] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [files, setFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [code, setCode]                 = useState("");
-  const [preview, setPreview]           = useState("");
-  const [agents, setAgents]             = useState(INITIAL_AGENTS);
-  const [error, setError]               = useState(null);
-  const [messages, setMessages]         = useState([
-    {
-      id: "welcome",
-      role: "ai",
-      text: "Welcome to AI Website Builder! Describe what you'd like to build and our multi-agent team will create it for you.",
-    },
-  ]);
+  const [code, setCode] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const [loadingGen, setLoadingGen] = useState(false);
+  const [liveSteps, setLiveSteps] = useState([]);
+  const [view, setView] = useState("preview"); // preview | code
+  const [device, setDevice] = useState("desktop");
+  const [previewBust, setPreviewBust] = useState(0);
+  const [published, setPublished] = useState(false);
+  const [error, setError] = useState(null);
+  const [toast, setToast] = useState(null);
 
-  const projectIdRef = useRef(null);
-  const pollTimerRef = useRef(null);
+  const pollRef = useRef(null);
+  const codeRef = useRef({ pid: projectId, file: null, content: "" });
 
-  // Clean up any ongoing polling timer when unmounting
-  useEffect(() => {
-    return () => {
-      if (pollTimerRef.current) {
-        clearInterval(pollTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleSend = async (prompt) => {
-    setLoading(true);
-    setError(null);
-
-    // Append user prompt to chat history
-    setMessages((prev) => [
-      ...prev,
-      { id: Date.now().toString(), role: "user", text: prompt },
-    ]);
-
-    // Reset agent status cards to waiting/in-progress
-    setAgents([
-      { name: "Planner",  status: "running", message: "Analyzing prompt..." },
-      { name: "Coder",    status: "waiting", message: "Waiting for plan..." },
-      { name: "Reviewer", status: "waiting", message: "Waiting for code..." },
-      { name: "Tester",   status: "waiting", message: "Waiting for build..." },
-    ]);
-
-    try {
-      // Create project once per session
-      let pid = projectIdRef.current;
-      if (!pid) {
-        const proj = await createProject("AI Website");
-        pid = proj.project_id;
-        projectIdRef.current = pid;
-        setProjectId(pid);
-      }
-
-      // Trigger asynchronous agent execution
-      await runAgent(pid, prompt);
-
-      // Start real-time status polling
-      startPolling(pid);
-    } catch (err) {
-      setError(err.message);
-      setLoading(false);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          role: "ai",
-          text: `Error starting agents: ${err.message}`,
-        },
-      ]);
-    }
+  const showToast = (text) => {
+    setToast(text);
+    window.setTimeout(() => setToast(null), 3200);
   };
 
-  const startPolling = (pid) => {
-    if (pollTimerRef.current) {
-      clearInterval(pollTimerRef.current);
-    }
-
-    pollTimerRef.current = setInterval(async () => {
-      try {
-        const statusData = await getAgentStatus(pid);
-
-        // Update agent status cards live
-        if (statusData.agents) {
-          const ORDER = ["planner", "coder", "reviewer", "tester"];
-          const updatedAgents = ORDER.map((key) => {
-            const agentStatus = statusData.agents[key] || "waiting";
-            const customMessage = statusData.agent_messages?.[key];
-            return {
-              name: key.charAt(0).toUpperCase() + key.slice(1),
-              status: agentStatus,
-              message: customMessage || STATUS_MESSAGES[agentStatus] || "Waiting...",
-            };
-          });
-          setAgents(updatedAgents);
-        }
-
-        // Check if entire pipeline finished
-        if (statusData.status === "completed") {
-          clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-          await handleExecutionSuccess(pid, statusData.warning);
-        } else if (statusData.status === "failed" || statusData.status === "error") {
-          clearInterval(pollTimerRef.current);
-          pollTimerRef.current = null;
-          const errMsg = statusData.error || "Generation pipeline encountered an issue.";
-          setError(errMsg);
-          setLoading(false);
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: (Date.now() + 1).toString(),
-              role: "ai",
-              text: `Pipeline finished with issues: ${errMsg}`,
-            },
-          ]);
-        }
-      } catch (err) {
-        // Polling error — keep retrying or stop if excessive
-        console.warn("Status poll error:", err);
-      }
-    }, 800);
-  };
-
-  const handleExecutionSuccess = async (pid, warning = null) => {
+  const loadFile = useCallback(async (pid, path) => {
+    if (!path) return;
+    setSelectedFile(path);
     try {
-      // 1. Fetch file list
-      const { files: fileList } = await getProjectFiles(pid);
-      setFiles(fileList || []);
-
-      // 2. Auto-load App.jsx or first file into editor
-      const target =
-        fileList.find((f) => f === "src/App.jsx") || fileList[0];
-
-      if (target) {
-        await handleFileSelect(pid, target);
-      }
-
-      // 3. Fetch preview HTML
-      try {
-        const previewData = await getPreview(pid);
-        if (previewData.html) {
-          setPreview(previewData.html);
-        }
-      } catch (e) {
-        console.warn("Could not load preview:", e);
-      }
-
-      // 4. Append message in chat
-      const aiResponseText = warning
-        ? `Website generated based on your prompt!\n\n⚠ Note on LLM API: ${warning}\n(To enable full live AI code generation, top up your DeepSeek balance or switch to a free Groq / Gemini key in .env)`
-        : `Website generated successfully! You can inspect and edit the generated code in the editor or view the live preview.`;
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          role: "ai",
-          text: aiResponseText,
-        },
-      ]);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleFileSelect = async (pid, filePath) => {
-    const resolvedPid = pid ?? projectIdRef.current;
-    if (!resolvedPid) return;
-
-    setSelectedFile(filePath);
-    try {
-      const { content } = await getFileContent(resolvedPid, filePath);
+      const { content } = await getFileContent(pid, path);
       setCode(content);
+      setDirty(false);
+      codeRef.current = { pid, file: path, content };
     } catch {
       setCode("// Could not load file.");
     }
-  };
+  }, []);
 
-  const handleCodeChange = async (newCode) => {
-    setCode(newCode);
-    const pid = projectIdRef.current;
-    if (selectedFile && pid) {
-      try {
-        await saveFile(pid, selectedFile, newCode);
-        // If user manually edited preview.html, reflect immediately in the preview panel
-        if (selectedFile === "preview.html") {
-          setPreview(newCode);
-        }
-      } catch (err) {
-        console.error("Auto-save failed:", err);
-      }
+  const refreshProject = useCallback(async (pid, { selectApp = false } = {}) => {
+    const data = await getProject(pid);
+    const proj = data.project;
+    setProject(proj);
+    setPublished(!!proj.published);
+    setMessages(proj.messages || []);
+    const fileList = proj.files || [];
+    setFiles(fileList);
+    if (selectApp) {
+      const target = fileList.find((f) => f === "src/App.jsx") || fileList.find((f) => f === "src/index.css") || fileList[0];
+      if (target) await loadFile(pid, target);
+      setPreviewBust(Date.now());
+    }
+    return proj;
+  }, [loadFile]);
+
+  const stopPolling = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
   };
 
+  const startPolling = useCallback((pid) => {
+    stopPolling();
+    setLoadingGen(true);
+    pollRef.current = setInterval(async () => {
+      try {
+        const status = await getAgentStatus(pid);
+        setLiveSteps(stepsFromEvents(status.events || []));
+        if (status.status === "completed" || status.status === "failed" || status.status === "error") {
+          stopPolling();
+          setLoadingGen(false);
+          setLiveSteps([]);
+          await refreshProject(pid, { selectApp: true });
+          if (status.status === "completed") {
+            showToast("App generated — preview is live");
+            setView("preview");
+          } else {
+            setError(status.error || "Generation finished with issues. Check the chat for details.");
+          }
+        }
+      } catch (e) {
+        console.warn("status poll failed", e);
+      }
+    }, 900);
+  }, [refreshProject]);
+
+  // Initial load (+ resume polling if a generation is still running)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await refreshProject(projectId, { selectApp: true });
+        if (cancelled) return;
+        const status = await getAgentStatus(projectId).catch(() => null);
+        if (status?.status === "running") startPolling(projectId);
+      } catch (e) {
+        if (!cancelled) setError(e.message);
+      }
+    })();
+    return () => { cancelled = true; stopPolling(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  const handleSend = async (prompt) => {
+    setError(null);
+    setMessages((prev) => [...prev, { id: `local-${Date.now()}`, role: "user", text: prompt }]);
+    setLiveSteps(stepsFromEvents([]));
+    try {
+      await runAgent(projectId, prompt);
+      startPolling(projectId);
+    } catch (e) {
+      setError(e.message);
+      setLoadingGen(false);
+    }
+  };
+
+  const handleSave = async () => {
+    const file = codeRef.current.file || selectedFile;
+    if (!file || !dirty) return;
+    setSaving(true);
+    try {
+      await saveFile(projectId, file, code);
+      codeRef.current.content = code;
+      setDirty(false);
+      showToast("Saved — click Rebuild to update the preview");
+      if (file === "preview.html") setPreviewBust(Date.now());
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleBuild = async () => {
+    if (dirty) await handleSave();
+    setBuilding(true);
+    setError(null);
+    try {
+      const res = await buildProject(projectId);
+      setPreviewBust(Date.now());
+      showToast(res.result?.message || "Preview rebuilt");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBuilding(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    try {
+      await publishProject(projectId);
+      setPublished(true);
+      setPreviewBust(Date.now());
+      showToast("Published! Anyone with the preview link can view your app.");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const previewUrl = `${getPreviewPageUrl(projectId)}?v=${previewBust}`;
+  const hasPreview = files.length > 0;
+
   return (
-    <div style={styles.app}>
-      {/* Left Column: File Explorer */}
-      <aside style={styles.left}>
-        <FileExplorer
-          files={files}
-          selectedFile={selectedFile}
-          onSelect={(f) => handleFileSelect(null, f)}
+    <div className="builder">
+      <header className="builder-top">
+        <div className="left">
+          <button className="icon-btn" onClick={goHome} title="Back to projects"><ArrowLeft size={18} /></button>
+          <span className="brand" style={{ fontSize: 16 }}>
+            <span className="brand-mark" style={{ width: 26, height: 26 }}><Sparkles size={14} /></span>
+          </span>
+          <span className="project-name" title={project?.name || ""}>{project?.name || "Loading…"}</span>
+          {project?.preview_mode === "build" && <span className="pill">Built app</span>}
+        </div>
+
+        <div className="seg" role="tablist" aria-label="View">
+          <button className={view === "preview" ? "active" : ""} onClick={() => setView("preview")}><Eye size={15} /> Preview</button>
+          <button className={view === "code" ? "active" : ""} onClick={() => setView("code")}><Code size={15} /> Code</button>
+        </div>
+
+        <div className="right">
+          <button className={`icon-btn ${device === "desktop" ? "active" : ""}`} onClick={() => setDevice("desktop")} title="Desktop view"><Monitor size={17} /></button>
+          <button className={`icon-btn ${device === "mobile" ? "active" : ""}`} onClick={() => setDevice("mobile")} title="Mobile view"><Smartphone size={17} /></button>
+          <button className="icon-btn" onClick={() => setPreviewBust(Date.now())} title="Refresh preview"><RefreshCw size={16} /></button>
+          <a className="icon-btn" href={getPreviewPageUrl(projectId)} target="_blank" rel="noreferrer" title="Open preview in new tab" style={{ textDecoration: "none" }}>
+            <ExternalLink size={16} />
+          </a>
+          <a className="btn-ghost" href={getExportUrl(projectId)} download title="Download project ZIP" style={{ textDecoration: "none" }}>
+            <Download size={15} /> <span className="hide-sm">Export</span>
+          </a>
+          <button className="btn-black" onClick={handlePublish} disabled={published && false}>
+            {published ? <><Check size={15} /> Published</> : <><Rocket size={15} /> Publish</>}
+          </button>
+        </div>
+      </header>
+
+      {error && <div className="alert-bar">{error}</div>}
+
+      <div className="builder-main">
+        <ChatPanel
+          messages={messages}
+          loading={loadingGen}
+          liveSteps={liveSteps}
+          onSend={handleSend}
         />
-      </aside>
 
-      {/* Center Column: Code Editor */}
-      <main style={styles.center}>
-        {error && <div style={styles.errorBanner}>⚠ {error}</div>}
-        <CodeEditor
-          fileName={selectedFile || (files.length > 0 ? "Select a file..." : "Waiting for generation...")}
-          code={code}
-          onChange={handleCodeChange}
-        />
-      </main>
+        {view === "preview" ? (
+          <PreviewPanel
+            previewUrl={previewUrl}
+            hasPreview={hasPreview}
+            device={device}
+            displayUrl={`szam.app/preview/${projectId}`}
+          />
+        ) : (
+          <CodePanel
+            files={files}
+            selectedFile={selectedFile}
+            code={code}
+            dirty={dirty}
+            saving={saving}
+            building={building}
+            onSelect={(f) => loadFile(projectId, f)}
+            onChange={(v) => { setCode(v); setDirty(v !== codeRef.current.content); }}
+            onSave={handleSave}
+            onBuild={handleBuild}
+          />
+        )}
+      </div>
 
-      {/* Right Column: Preview + Agents Pipeline + Chat */}
-      <section style={styles.right}>
-        <div style={styles.preview}>
-          <Preview srcDoc={preview} projectId={projectId} />
-        </div>
-
-        <div style={styles.agents}>
-          <AgentStatus agents={agents} />
-        </div>
-
-        <div style={styles.chat}>
-          <ChatBox onSend={handleSend} loading={loading} messages={messages} />
-        </div>
-      </section>
+      {loadingGen && (
+        <div className="toast"><Loader2 size={15} className="spin" /> Szam is building your app…</div>
+      )}
+      {toast && !loadingGen && (
+        <div className="toast"><Check size={15} /> {toast}</div>
+      )}
     </div>
   );
 }
-
-const styles = {
-  app: {
-    display: "flex",
-    height: "100vh",
-    background: "#020617",
-    overflow: "hidden",
-  },
-
-  left: {
-    width: "240px",
-    flexShrink: 0,
-    height: "100%",
-  },
-
-  center: {
-    flex: 1,
-    minWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-    height: "100%",
-    borderRight: "1px solid #1e293b",
-  },
-
-  errorBanner: {
-    background: "#450a0a",
-    color: "#fca5a5",
-    padding: "8px 16px",
-    fontSize: "13px",
-    borderBottom: "1px solid #7f1d1d",
-  },
-
-  right: {
-    width: "540px",
-    flexShrink: 0,
-    display: "flex",
-    flexDirection: "column",
-    height: "100%",
-  },
-
-  preview: {
-    flex: 1,
-    minHeight: "260px",
-  },
-
-  agents: {
-    padding: "8px",
-    background: "#0b1120",
-    borderTop: "1px solid #1e293b",
-  },
-
-  chat: {
-    height: "300px",
-    padding: "8px",
-    background: "#0b1120",
-    borderTop: "1px solid #1e293b",
-  },
-};
-
-export default Builder;

@@ -46,6 +46,9 @@ Do not include explanations outside the JSON.
 
             plan = self._parse_json(response)
             plan["llm_generated"] = True
+            if not plan.get("domain"):
+                from agents.templates import detect_domain
+                plan["domain"] = detect_domain(prompt, plan)
             return plan
 
         except (LLMError, json.JSONDecodeError) as e:
@@ -75,19 +78,34 @@ Do not include explanations outside the JSON.
             primary_color = "#f43f5e"
 
         # Determine domain and project name
-        if any(w in p_lower for w in ["portfolio", "resume", "cv", "developer", "engineer", "designer"]):
+        domain = "landing"
+        if any(w in p_lower for w in ["todo", "to-do", "task list", "checklist", "habit"]):
+            domain = "todo"
+            project_name = self._extract_title(prompt, "TaskFlow")
+            components = ["Navbar", "TaskList", "AddTaskForm", "Filters", "Footer"]
+            features = ["Add, complete & delete tasks", "Category filters", "Progress counter"]
+        elif any(w in p_lower for w in ["dashboard", "analytics", "admin panel", "admin"]):
+            domain = "dashboard"
+            project_name = self._extract_title(prompt, "Mission Control")
+            components = ["Sidebar", "StatCards", "Chart", "DataTable"]
+            features = ["KPI stat cards", "Weekly performance chart", "Customer table"]
+        elif any(w in p_lower for w in ["portfolio", "resume", "cv", "developer", "engineer", "designer"]):
+            domain = "portfolio"
             project_name = self._extract_title(prompt, "Creative Portfolio")
             components = ["Navbar", "Hero", "Projects", "Skills", "Contact", "Footer"]
             features = ["Featured Project Showcase", "Technical Skill Matrix", "Direct Contact Form"]
-        elif any(w in p_lower for w in ["shop", "store", "ecommerce", "clothing", "shoes", "product"]):
+        elif any(w in p_lower for w in ["shop", "store", "ecommerce", "e-commerce", "clothing", "shoes", "product", "cart"]):
+            domain = "shop"
             project_name = self._extract_title(prompt, "Modern Store")
             components = ["Navbar", "Hero", "FeaturedProducts", "Categories", "Reviews", "Footer"]
             features = ["Interactive Product Grid", "Add to Cart Experience", "Customer Reviews"]
-        elif any(w in p_lower for w in ["restaurant", "cafe", "coffee", "food", "bakery", "bistro"]):
+        elif any(w in p_lower for w in ["restaurant", "cafe", "coffee", "food", "bakery", "bistro", "menu"]):
+            domain = "restaurant"
             project_name = self._extract_title(prompt, "Artisan Cafe & Kitchen")
             components = ["Navbar", "Hero", "MenuHighlights", "ChefSpecials", "Reservation", "Footer"]
             features = ["Full Visual Menu", "Online Table Booking", "Customer Testimonials"]
         elif any(w in p_lower for w in ["saas", "startup", "tool", "software", "platform", "app"]):
+            domain = "saas"
             project_name = self._extract_title(prompt, "NextGen SaaS")
             components = ["Navbar", "Hero", "Features", "Pricing", "Testimonials", "Footer"]
             features = ["Interactive Pricing Tiers", "Feature Analytics", "Live Product Demo"]
@@ -98,6 +116,7 @@ Do not include explanations outside the JSON.
 
         return {
             "project_name": project_name,
+            "domain": domain,
             "prompt_summary": prompt[:120],
             "framework": "React",
             "pages": ["Home"],

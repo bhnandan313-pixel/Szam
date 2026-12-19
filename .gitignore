@@ -15,8 +15,11 @@ node_modules/
 dist/
 build/
 
-# Generated projects
+# Generated projects & local store
 backend/workspace/projects/*
+backend/workspace/*.db
+backend/workspace/*.db-journal
+*.zip
 
 # Logs
 *.log

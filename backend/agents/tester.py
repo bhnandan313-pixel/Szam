@@ -22,9 +22,12 @@ class TesterAgent:
 
         required_files = [
             "package.json",
+            "vite.config.js",
             "index.html",
             "src/main.jsx",
-            "src/App.jsx"
+            "src/App.jsx",
+            "src/index.css",
+            "preview.html",
         ]
 
         missing = [
@@ -37,8 +40,9 @@ class TesterAgent:
             return {
                 "success": False,
                 "status": "failed",
-                "message": "Required files are missing.",
-                "missing_files": missing
+                "message": "Required files are missing: " + ", ".join(missing),
+                "missing_files": missing,
+                "preview_mode": "html",
             }
 
         result = self.executor.run_build(

@@ -11,6 +11,14 @@ BLOCKED_FILES = {
     "id_ed25519"
 }
 
+# Directories that must never appear in file listings / exports:
+# build output and installed dependencies would flood the editor.
+EXCLUDED_DIRS = {"node_modules", "dist", ".git", "__pycache__"}
+
+
+def _is_excluded(relative_path) -> bool:
+    return any(part in EXCLUDED_DIRS for part in relative_path.parts)
+
 
 class FileService:
 
@@ -96,13 +104,9 @@ class FileService:
         files = []
 
         for path in project_path.rglob("*"):
-            if path.is_file():
-                relative = path.relative_to(
-                    project_path
-                )
-
+            if path.is_file() and not _is_excluded(path.relative_to(project_path)):
                 files.append(
-                    str(relative).replace("\\", "/")
+                    str(path.relative_to(project_path)).replace("\\", "/")
                 )
 
         return sorted(files)
@@ -122,9 +126,10 @@ class FileService:
             if not path.is_file():
                 continue
 
-            relative = path.relative_to(
-                project_path
-            )
+            relative = path.relative_to(project_path)
+
+            if _is_excluded(relative):
+                continue
 
             if path.stat().st_size > max_file_size:
                 continue

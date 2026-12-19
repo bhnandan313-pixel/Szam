@@ -1,7 +1,12 @@
+import shutil
+
 from flask import Flask
 from flask_cors import CORS
 
-from config import DEBUG, FRONTEND_URLS
+from config import DEBUG, FRONTEND_URLS, PORT
+from services import project_store
+from services.llm_service import get_active_provider, PROVIDER_CONFIGS
+import os
 
 from routes.project_routes import project_bp
 from routes.agent_routes import agent_bp
@@ -9,9 +14,10 @@ from routes.preview_routes import preview_bp
 
 
 def create_app():
+    project_store.init_db()
+
     app = Flask(__name__)
 
-    # Allow React frontend to communicate with Flask
     CORS(
         app,
         resources={
@@ -21,7 +27,6 @@ def create_app():
         }
     )
 
-    # Register routes
     app.register_blueprint(project_bp, url_prefix="/api")
     app.register_blueprint(agent_bp, url_prefix="/api")
     app.register_blueprint(preview_bp, url_prefix="/api")
@@ -30,13 +35,23 @@ def create_app():
     def home():
         return {
             "status": "online",
-            "message": "AI Website Builder Backend is running"
+            "message": "Szam — AI App Builder backend is running",
         }
 
     @app.get("/api/health")
     def health():
+        provider = get_active_provider()
+        config = PROVIDER_CONFIGS.get(provider, {})
+        key_env = config.get("key_env")
+        llm_configured = bool(os.getenv(key_env)) if key_env else provider == "ollama"
         return {
-            "status": "ok"
+            "status": "ok",
+            "llm_provider": provider,
+            "llm_configured": llm_configured,
+            "llm_model": os.getenv(config.get("model_env", ""), config.get("default_model", ""))
+            if config.get("model_env") else config.get("default_model", ""),
+            "node_available": shutil.which("npm") is not None,
+            "template_engine": "always available (no key required)",
         }
 
     return app
@@ -48,6 +63,6 @@ app = create_app()
 if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
-        port=5000,
+        port=PORT,
         debug=DEBUG
     )

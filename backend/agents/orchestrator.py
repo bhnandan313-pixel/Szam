@@ -72,8 +72,11 @@ class Orchestrator:
             code_result = self.coder.generate(
                 project_id=project_id,
                 plan=plan,
+                prompt=prompt,
                 feedback=feedback
             )
+            result["code_source"] = code_result.get("source")
+            result["domain"] = code_result.get("domain")
 
             if not code_result["success"]:
                 notify("coder", "error", "Failed to generate code files")
@@ -102,13 +105,14 @@ class Orchestrator:
             # ----------------------------
             # TESTER
             # ----------------------------
-            notify("tester", "running", "Running execution tests and syntax verification...")
+            notify("tester", "running", "Installing dependencies and building your app...")
 
             test = self.tester.test(project_id)
             result["test"] = test
+            result["preview_mode"] = test.get("preview_mode", "html")
 
             if test.get("success"):
-                notify("tester", "completed", "Execution and validation passed")
+                notify("tester", "completed", "Build passed — preview is live")
                 result["success"] = True
                 result["status"] = "completed"
                 return result

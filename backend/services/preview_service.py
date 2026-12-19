@@ -24,6 +24,37 @@ class PreviewService:
         return project_path
 
     @classmethod
+    def get_dist_dir(cls, project_id: str):
+        """Return the built dist dir if a real build exists, else None."""
+        project_path = cls.get_project_path(project_id)
+        dist = project_path / "dist"
+        if (dist / "index.html").exists():
+            return dist
+        return None
+
+    @classmethod
+    def get_preview_info(cls, project_id: str) -> dict:
+        """Describe what the preview should serve for this project."""
+        try:
+            project_path = cls.get_project_path(project_id)
+        except (ValueError, FileNotFoundError) as e:
+            return {"success": False, "message": str(e)}
+
+        dist_entry = project_path / "dist" / "index.html"
+        if dist_entry.exists():
+            return {
+                "success": True,
+                "project_id": project_id,
+                "mode": "build",
+                "entry": "dist/index.html",
+                "html": dist_entry.read_text(encoding="utf-8"),
+            }
+
+        result = cls.get_preview(project_id)
+        result["mode"] = "html"
+        return result
+
+    @classmethod
     def get_preview(cls, project_id: str) -> dict:
         try:
             project_path = cls.get_project_path(project_id)
