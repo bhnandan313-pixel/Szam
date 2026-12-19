@@ -18,7 +18,8 @@ class Orchestrator:
         project_id: str,
         prompt: str,
         max_iterations: int = 3,
-        status_callback: Optional[Callable[[str, str, str], None]] = None
+        status_callback: Optional[Callable[[str, str, str], None]] = None,
+        llm_overrides: dict = None
     ) -> dict:
 
         def notify(agent: str, status: str, message: str = ""):
@@ -47,7 +48,7 @@ class Orchestrator:
         # --------------------------------
         notify("planner", "running", "Analyzing requirements and creating architecture plan...")
 
-        plan = self.planner.plan(prompt)
+        plan = self.planner.plan(prompt, llm_overrides=llm_overrides)
         result["plan"] = plan
 
         if plan.get("llm_warning"):
@@ -73,7 +74,8 @@ class Orchestrator:
                 project_id=project_id,
                 plan=plan,
                 prompt=prompt,
-                feedback=feedback
+                feedback=feedback,
+                llm_overrides=llm_overrides
             )
             result["code_source"] = code_result.get("source")
             result["domain"] = code_result.get("domain")
@@ -91,7 +93,7 @@ class Orchestrator:
             # ----------------------------
             notify("reviewer", "running", "Auditing code quality and specifications...")
 
-            review = self.reviewer.review(project_id)
+            review = self.reviewer.review(project_id, llm_overrides=llm_overrides)
             result["review"] = review
 
             if review.get("status") == "approved":

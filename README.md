@@ -14,6 +14,12 @@ A Lovable-style AI app builder: describe an app idea in chat, and Szam's agent p
 - **Publish** — one click marks the project published and serves its preview URL
 - **Export** — download the generated project as a ZIP
 - **Persistent projects & chat history** — stored in SQLite (`backend/workspace/szam.db`), survive restarts
+- **Login / signup / tokens** — password hashing (PBKDF2) + signed bearer tokens; per-user project ownership
+- **BYOK API keys** — add DeepSeek / Groq / Gemini / OpenRouter / OpenAI / Ollama / GitHub Copilot keys in Settings; provider/model/test buttons; keys are encrypted at rest
+- **GitHub Copilot connect** — paste a GitHub/Copilot token or use GitHub OAuth device flow (set `GITHUB_OAUTH_CLIENT_ID`); Copilot is selectable as a provider
+- **GitHub push** — push generated projects to a public/private repo through GitHub's REST API
+- **Supabase connect** — connect project URL + anon key, test the connection, and add an encrypted-ready `src/lib/supabase.js` scaffold
+- **Credits & mock billing** — Free / Pro / Team plans, usage ledger, 402 on insufficient credits, instant mock upgrades (replace with Stripe/Razorpay webhook for real payments)
 - **Template engine** — domain-aware generators (todo, shop, restaurant, portfolio, SaaS, dashboard, landing) produce genuinely interactive apps even offline/no-key
 
 ## 🛠️ Architecture
@@ -138,12 +144,34 @@ Szam/
 | `GET /api/projects/<id>/export` | Download project ZIP |
 | `GET /api/preview/<id>/page` | Preview entry (built app or preview.html) |
 | `GET /api/preview/<id>/assets/...` | Built-app assets |
+| `POST /api/auth/register` | Create account (name, email, password) |
+| `POST /api/auth/login` | Login → signed bearer token |
+| `GET /api/auth/me` | Current user / plan / credits |
+| `GET|POST|DELETE /api/settings/keys[/<id>]` | List / add / delete encrypted BYOK API keys |
+| `PUT /api/settings/keys/<id>/default` | Make an API key default for generations |
+| `POST /api/settings/keys/test` | Live test a provider/model/API key |
+| `GET /api/integrations` | Copilot + GitHub connection status |
+| `POST /api/integrations/copilot/token` | Connect a Copilot/GitHub token |
+| `POST /api/integrations/copilot/device/start` | Start GitHub OAuth device flow |
+| `POST /api/integrations/copilot/device/poll` | Poll GitHub OAuth device flow |
+| `POST /api/integrations/github/token` | Connect a GitHub token |
+| `GET|PUT /api/projects/<id>/integrations` | Project integration status / Supabase config |
+| `POST /api/projects/<id>/integrations/supabase/test` | Test a Supabase URL + anon key |
+| `POST /api/projects/<id>/integrations/github/push` | Push project files to GitHub |
+| `GET /api/billing/plans` | Free / Pro / Team plan catalog |
+| `GET /api/billing/usage` | Credits + ledger |
+| `POST /api/billing/upgrade` | Demo upgrade / credit grant (wire Stripe for production) |
 
 ## ⚙️ Configuration
 
 See `.env.example`. Highlights:
 
-- `LLM_PROVIDER` + one of `DEEPSEEK_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` (auto-detected; Ollama works keyless at `localhost:11434`)
+- `LLM_PROVIDER` + one of `DEEPSEEK_API_KEY` / `GROQ_API_KEY` / `GEMINI_API_KEY` / `OPENROUTER_API_KEY` / `OPENAI_API_KEY` (auto-detected; Ollama works keyless at `localhost:11434`). Logged-in users can override these with encrypted BYOK keys in Settings.
+- `SZAM_REQUIRE_AUTH=true` — require login for projects/generation (default `false` for local demo).
+- `SZAM_SECRET_KEY` — long random secret that signs login tokens and encrypts API keys. **Do not ship the dev default in production.**
+- `SZAM_CREDIT_COST=10`, `SZAM_DEFAULT_CREDITS=100` — generation debit + signup grant.
+- `GITHUB_OAUTH_CLIENT_ID` — enables one-click GitHub device-flow Copilot connect. GitHub + Copilot token paste works as a fallback.
+- `GITHUB_TOKEN` — optional server-wide GitHub fallback token (per-user keys take priority).
 - `SZAM_DISABLE_NPM_BUILD=true` — skip real builds, always use the lightweight preview
 - `SZAM_BUILD_TIMEOUT=300` — npm build timeout in seconds
 - `SANDBOX_ENABLED=true` — build generated apps inside Docker instead of locally

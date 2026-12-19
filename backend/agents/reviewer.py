@@ -29,7 +29,7 @@ or {"status": "needs_changes", "issues": ["problem"], "summary": "string"}
     REQUIRED = ["package.json", "vite.config.js", "index.html",
                 "src/main.jsx", "src/App.jsx", "src/index.css", "preview.html"]
 
-    def review(self, project_id: str) -> dict:
+    def review(self, project_id: str, llm_overrides: dict = None) -> dict:
         files = FileService.list_files(project_id)
         issues = []
 
@@ -93,7 +93,7 @@ or {"status": "needs_changes", "issues": ["problem"], "summary": "string"}
             }
 
         # Local checks passed — optional LLM quality pass.
-        llm_issues = self._llm_review(project_id, contents)
+        llm_issues = self._llm_review(project_id, contents, llm_overrides)
         if llm_issues:
             return {
                 "status": "needs_changes",
@@ -108,13 +108,13 @@ or {"status": "needs_changes", "issues": ["problem"], "summary": "string"}
                        + (" with LLM review." if llm_issues is not None else "."),
         }
 
-    def _llm_review(self, project_id: str, contents: dict):
+    def _llm_review(self, project_id: str, contents: dict, llm_overrides: dict = None):
         """Return a list of LLM-found issues, or None if LLM unavailable/ok."""
         project_text = "\n\n".join(
             f"===== {path} =====\n{content}" for path, content in contents.items()
         )[:40000]
         try:
-            response = llm_chat(self.SYSTEM_PROMPT, project_text)
+            response = llm_chat(self.SYSTEM_PROMPT, project_text, **(llm_overrides or {}))
             data = self._parse_json(response)
         except (LLMError, json.JSONDecodeError, ValueError, KeyError, TypeError):
             return None

@@ -5,7 +5,10 @@ import uuid
 from flask import Blueprint, request, jsonify
 
 from agents.orchestrator import Orchestrator
+from config import GENERATION_COST
 from services import project_store
+from services.auth_service import get_current_user, LOCAL_USER_ID
+from services.crypto_service import decrypt
 
 agent_bp = Blueprint("agents", __name__)
 
@@ -26,7 +29,28 @@ def _blank_agents(message="Waiting..."):
     return agents, {key: message for key in AGENT_KEYS}
 
 
-def _execute_orchestrator(project_id: str, prompt: str, max_iterations: int = 3):
+def _resolve_overrides(user):
+    """Per-user BYOK: the user's default stored key (decrypted) wins over env."""
+    if not user:
+        return None
+    stored = project_store.get_default_key(user["id"])
+    if not stored:
+        return None
+    api_key = decrypt(stored.get("key_enc", ""))
+    overrides = {"provider": stored["provider"]}
+    if api_key:
+        overrides["api_key"] = api_key
+    if stored.get("model"):
+        overrides["model"] = stored["model"]
+    return overrides
+
+
+def _can_access(user, project):
+    return project["user_id"] == user["id"] or project["user_id"] == LOCAL_USER_ID
+
+
+def _execute_orchestrator(project_id: str, prompt: str, max_iterations: int = 3,
+                          llm_overrides: dict = None, charge_user_id: str = None):
     events = []
 
     def on_status_change(agent_name: str, status: str, message: str = ""):
@@ -45,7 +69,15 @@ def _execute_orchestrator(project_id: str, prompt: str, max_iterations: int = 3)
             prompt=prompt,
             max_iterations=max_iterations,
             status_callback=on_status_change,
+            llm_overrides=llm_overrides,
         )
+
+        if result.get("success") and charge_user_id and charge_user_id != LOCAL_USER_ID:
+            project_store.add_credits(
+                charge_user_id, -GENERATION_COST,
+                action="generation", project_id=project_id,
+                detail=prompt[:80],
+            )
 
         plan = result.get("plan") or {}
         plan_name = (plan.get("project_name") or "").strip()
@@ -111,13 +143,31 @@ def run_agent():
     if not prompt:
         return jsonify({"success": False, "message": "prompt is required"}), 400
 
+    user = get_current_user()
+    if user is None:
+        return jsonify({"success": False, "message": "Login required to generate apps."}), 401
+
+    is_real_user = user["id"] != LOCAL_USER_ID
+    if is_real_user and int(user.get("credits", 0)) < GENERATION_COST:
+        return jsonify({
+            "success": False,
+            "message": f"Not enough credits: this generation costs {GENERATION_COST}, you have {user.get('credits', 0)}. Upgrade on the Billing page.",
+            "credits": user.get("credits", 0),
+            "cost": GENERATION_COST,
+        }), 402
+
     # Create the project on first prompt (Lovable-style: prompt first,
     # project appears automatically).
     if not project_id:
         project_id = uuid.uuid4().hex[:12]
-        project_store.create_project(project_id, "Untitled Project", prompt)
-    elif project_store.get_project(project_id) is None:
-        return jsonify({"success": False, "message": "Project not found"}), 404
+        project_store.create_project(project_id, "Untitled Project", prompt, user_id=user["id"])
+    else:
+        existing = project_store.get_project(project_id)
+        if existing is None or not _can_access(user, existing):
+            return jsonify({"success": False, "message": "Project not found"}), 404
+
+    llm_overrides = _resolve_overrides(user)
+    charge_user_id = user["id"] if is_real_user else None
 
     project_store.add_message(project_id, "user", prompt)
     agents, agent_messages = _blank_agents("Starting up...")
@@ -139,7 +189,7 @@ def run_agent():
     if run_async:
         thread = threading.Thread(
             target=_execute_orchestrator,
-            args=(project_id, prompt, 3),
+            args=(project_id, prompt, 3, llm_overrides, charge_user_id),
             daemon=True,
         )
         thread.start()
@@ -150,7 +200,7 @@ def run_agent():
             "message": "Agent execution started in background",
         }), 202
 
-    _execute_orchestrator(project_id, prompt, 3)
+    _execute_orchestrator(project_id, prompt, 3, llm_overrides, charge_user_id)
     with tasks_lock:
         task = agent_tasks.get(project_id, {})
     return jsonify(task.get("result") or {"success": False, "message": task.get("error", "Execution failed")})

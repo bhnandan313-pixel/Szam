@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Check, Code, Download, ExternalLink, Eye, Loader2,
-  Monitor, RefreshCw, Rocket, Smartphone, Sparkles,
+  Monitor, PlugZap, RefreshCw, Rocket, Settings as SettingsIcon, Smartphone, Sparkles, Wallet,
 } from "lucide-react";
 import ChatPanel, { stepsFromEvents } from "../components/ChatPanel";
 import CodePanel from "../components/CodePanel";
 import PreviewPanel from "../components/PreviewPanel";
+import ProjectIntegrations from "../components/ProjectIntegrations";
 import {
   getProject, getAgentStatus, runAgent, getFileContent, saveFile,
   publishProject, buildProject, getPreviewPageUrl, getExportUrl,
@@ -29,6 +30,7 @@ export default function Builder({ projectId }) {
   const [published, setPublished] = useState(false);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState(null);
+  const [integrationsOpen, setIntegrationsOpen] = useState(false);
 
   const pollRef = useRef(null);
   const codeRef = useRef({ pid: projectId, file: null, content: "" });
@@ -199,9 +201,12 @@ export default function Builder({ projectId }) {
           <a className="icon-btn" href={getPreviewPageUrl(projectId)} target="_blank" rel="noreferrer" title="Open preview in new tab" style={{ textDecoration: "none" }}>
             <ExternalLink size={16} />
           </a>
+          <button className="btn-ghost" onClick={() => setIntegrationsOpen(true)} title="Connect Supabase / push GitHub"><PlugZap size={15} /> <span className="hide-sm">Connect</span></button>
           <a className="btn-ghost" href={getExportUrl(projectId)} download title="Download project ZIP" style={{ textDecoration: "none" }}>
             <Download size={15} /> <span className="hide-sm">Export</span>
           </a>
+          <a className="icon-btn" href="#/settings" title="Settings & API keys"><SettingsIcon size={16} /></a>
+          <a className="icon-btn" href="#/billing" title="Credits & billing"><Wallet size={16} /></a>
           <button className="btn-black" onClick={handlePublish} disabled={published && false}>
             {published ? <><Check size={15} /> Published</> : <><Rocket size={15} /> Publish</>}
           </button>
@@ -247,6 +252,13 @@ export default function Builder({ projectId }) {
       {toast && !loadingGen && (
         <div className="toast"><Check size={15} /> {toast}</div>
       )}
+
+      <ProjectIntegrations
+        projectId={projectId}
+        open={integrationsOpen}
+        onClose={() => setIntegrationsOpen(false)}
+        onToast={showToast}
+      />
     </div>
   );
 }

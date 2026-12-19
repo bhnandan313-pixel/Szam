@@ -51,7 +51,7 @@ Rules:
 - Do not create .env files. No markdown outside the JSON.
 """
 
-    def generate(self, project_id: str, plan: dict, prompt: str = "", feedback: str = "") -> dict:
+    def generate(self, project_id: str, plan: dict, prompt: str = "", feedback: str = "", llm_overrides: dict = None) -> dict:
         user_prompt = f"""
 PROJECT PLAN:
 
@@ -70,7 +70,7 @@ REVIEW FEEDBACK:
         source = "template"
         files = None
         try:
-            response = llm_chat(self.SYSTEM_PROMPT, user_prompt)
+            response = llm_chat(self.SYSTEM_PROMPT, user_prompt, **(llm_overrides or {}))
             files = self._parse_files(response)
             if files:
                 source = "llm"

@@ -36,6 +36,23 @@ FRONTEND_URLS = list(dict.fromkeys([
 # AI provider (auto-detected in services.llm_service)
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "")
 
+# Auth / SaaS
+# SZAM_SECRET_KEY signs auth tokens and encrypts stored API keys.
+# ALWAYS set a long random value in production (.env).
+SECRET_KEY = os.getenv("SZAM_SECRET_KEY", "dev-only-change-me-in-production")
+# When true, project/generation APIs require a logged-in user.
+# Default false keeps the single-user local demo working with a built-in
+# "local" account; the login UI works either way.
+AUTH_REQUIRED = os.getenv("SZAM_REQUIRE_AUTH", "false").lower() == "true"
+TOKEN_TTL_SECONDS = int(os.getenv("SZAM_TOKEN_TTL", str(7 * 24 * 3600)))
+# Credits charged per successful generation (logged-in users).
+GENERATION_COST = int(os.getenv("SZAM_CREDIT_COST", "10"))
+DEFAULT_CREDITS = int(os.getenv("SZAM_DEFAULT_CREDITS", "100"))
+
+# GitHub OAuth (for the Copilot device-flow connect button).
+# Create an OAuth App at github.com/settings/developers and set this.
+GITHUB_OAUTH_CLIENT_ID = os.getenv("GITHUB_OAUTH_CLIENT_ID", "")
+
 # Preview builds: run a real `npm install && npm run build` for generated
 # apps when Node/npm is available; otherwise fall back to the lightweight
 # single-file preview.html. Tune with SZAM_BUILD_TIMEOUT (seconds, 30-900).

@@ -36,12 +36,13 @@ Keep the project reasonably small for an MVP.
 Do not include explanations outside the JSON.
 """
 
-    def plan(self, prompt: str) -> dict:
+    def plan(self, prompt: str, llm_overrides: dict = None) -> dict:
 
         try:
             response = llm_chat(
                 self.SYSTEM_PROMPT,
-                prompt
+                prompt,
+                **(llm_overrides or {})
             )
 
             plan = self._parse_json(response)

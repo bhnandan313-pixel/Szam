@@ -3,7 +3,7 @@ import shutil
 from flask import Flask
 from flask_cors import CORS
 
-from config import DEBUG, FRONTEND_URLS, PORT
+from config import DEBUG, FRONTEND_URLS, PORT, AUTH_REQUIRED, GITHUB_OAUTH_CLIENT_ID
 from services import project_store
 from services.llm_service import get_active_provider, PROVIDER_CONFIGS
 import os
@@ -11,6 +11,9 @@ import os
 from routes.project_routes import project_bp
 from routes.agent_routes import agent_bp
 from routes.preview_routes import preview_bp
+from routes.auth_routes import auth_bp
+from routes.settings_routes import settings_bp
+from routes.billing_routes import billing_bp
 
 
 def create_app():
@@ -30,6 +33,9 @@ def create_app():
     app.register_blueprint(project_bp, url_prefix="/api")
     app.register_blueprint(agent_bp, url_prefix="/api")
     app.register_blueprint(preview_bp, url_prefix="/api")
+    app.register_blueprint(auth_bp, url_prefix="/api")
+    app.register_blueprint(settings_bp, url_prefix="/api")
+    app.register_blueprint(billing_bp, url_prefix="/api")
 
     @app.get("/")
     def home():
@@ -52,6 +58,8 @@ def create_app():
             if config.get("model_env") else config.get("default_model", ""),
             "node_available": shutil.which("npm") is not None,
             "template_engine": "always available (no key required)",
+            "auth_required": AUTH_REQUIRED,
+            "copilot_device_flow": bool(GITHUB_OAUTH_CLIENT_ID),
         }
 
     return app

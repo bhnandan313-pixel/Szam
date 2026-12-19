@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowUp, Plus, Sparkles, Trash2, Zap, Clock } from "lucide-react";
-import { listProjects, deleteProject, runAgent, getTemplates, getHealth } from "../services/api";
+import { ArrowUp, Plus, Sparkles, Trash2, Zap, Clock, Settings, User } from "lucide-react";
+import { listProjects, deleteProject, runAgent, getTemplates, getHealth, getMe, getToken, logout } from "../services/api";
 import { goProject } from "../App";
 
 const FALLBACK_TEMPLATES = [
@@ -37,6 +37,7 @@ export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [user, setUser] = useState(null);
 
   const load = async () => {
     try {
@@ -51,6 +52,7 @@ export default function Home() {
     load();
     getTemplates().then((d) => { if (d.templates?.length) setTemplates(d.templates); }).catch(() => {});
     getHealth().then(setHealth).catch(() => setHealth({ status: "offline" }));
+    getMe().then((d) => setUser(d.user)).catch(() => setUser(null));
   }, []);
 
   const submit = async (text) => {
@@ -91,8 +93,13 @@ export default function Home() {
             <span className={`dot ${online ? "green" : "red"}`} />
             {online ? `AI ${health.llm_configured ? health.llm_provider : "(template mode)"}` : "Backend offline"}
           </span>
-          <span className="pill"><Zap size={13} /> 100 credits</span>
-          <span className="avatar">N</span>
+          <a className="pill" href="#/billing" style={{ textDecoration: "none" }}><Zap size={13} /> {user?.credits ?? 100} credits</a>
+          <a className="icon-btn" href="#/settings" title="Settings"><Settings size={17} /></a>
+          {getToken() && user ? (
+            <button className="avatar" title={`Log out ${user.email}`} onClick={async () => { await logout(); setUser(null); window.location.hash = "#/login"; }}>{(user.name || user.email || "U").slice(0, 1).toUpperCase()}</button>
+          ) : (
+            <a className="btn-ghost" href="#/login" style={{ textDecoration: "none", padding: "7px 12px" }}><User size={14} /> Log in</a>
+          )}
         </div>
       </header>
 
